@@ -5,6 +5,11 @@
         {
           "type": "command",
           "command": "claude-code-hooks stamp"
+        },
+        {
+          "type": "command",
+          "command": "claude-code-hooks memory-sync",
+          "timeout": 60
         }
       ]
     }
@@ -29,6 +34,11 @@
         {
           "type": "command",
           "command": "claude-code-hooks save"
+        },
+        {
+          "type": "command",
+          "command": "claude-code-hooks memory-sync",
+          "timeout": 30
         }
       ]
     }

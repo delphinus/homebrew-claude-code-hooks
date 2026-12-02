@@ -8,6 +8,7 @@ import (
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/completion"
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/ghguard"
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/hookdata"
+	"github.com/delphinus/homebrew-claude-code-hooks/internal/memsync"
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/notify"
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/opencmd"
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/save"
@@ -28,6 +29,10 @@ Commands:
   stamp [--clear]   Record the session id on the kitty window, so the layout can be
                     restored after kitty exits (SessionStart hook, reads JSON from
                     stdin). --clear drops it again (SessionEnd hook)
+  memory-sync [--now|--dry-run]
+                    Sync auto-memory with the directory in CLAUDE_MEMORY_SYNC_DIR
+                    (SessionStart / Stop hook, reads JSON from stdin). --now syncs
+                    at once and prints what was done; --dry-run only prints it
   gh-guard          Ask before a gh command writes to a guarded host (PreToolUse hook, reads JSON from stdin)
   setup [--diff]    Merge hooks.json into ~/.claude/settings.json
   completion SHELL  Output shell completion script (bash, zsh, fish)
@@ -98,6 +103,31 @@ func main() {
 			os.Exit(1)
 		}
 		err = stamp.Run(input.SessionID)
+
+	case "memory-sync":
+		o, ok := memsync.FromEnv()
+		if len(os.Args) > 2 {
+			switch os.Args[2] {
+			case "--now", "--dry-run":
+				if !ok {
+					fmt.Fprintf(os.Stderr, "error: %s is not set\n", memsync.EnvSharedDir)
+					os.Exit(1)
+				}
+				o.DryRun = os.Args[2] == "--dry-run"
+				err = memsync.ManualRun(o, os.Stdout)
+			default:
+				fmt.Fprintf(os.Stderr, "unknown flag for memory-sync: %s\n\nusage: claude-code-hooks memory-sync [--now|--dry-run]\n", os.Args[2])
+				os.Exit(1)
+			}
+			break
+		}
+		input, e := hookdata.ReadFromStdin()
+		if e != nil || !ok {
+			// Disabled, or no payload: never get in the way of the session.
+			return
+		}
+		memsync.HookRun(o, input.HookEventName, input.TranscriptPath, os.Stdout, os.Stderr)
+		return
 
 	case "gh-guard":
 		input, e := hookdata.ReadFromStdin()
