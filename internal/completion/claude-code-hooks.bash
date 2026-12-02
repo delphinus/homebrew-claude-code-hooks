@@ -5,7 +5,7 @@ _claude_code_hooks() {
 
     case "$prev" in
         claude-code-hooks)
-            COMPREPLY=($(compgen -W "save open backfill notify setup completion" -- "$cur"))
+            COMPREPLY=($(compgen -W "save open backfill notify memory-sync setup completion" -- "$cur"))
             return
             ;;
         open)
@@ -14,6 +14,10 @@ _claude_code_hooks() {
             ;;
         backfill)
             COMPREPLY=($(compgen -W "--dry-run" -- "$cur"))
+            return
+            ;;
+        memory-sync)
+            COMPREPLY=($(compgen -W "--now --dry-run" -- "$cur"))
             return
             ;;
         setup)

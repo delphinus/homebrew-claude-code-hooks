@@ -2,7 +2,7 @@
 
 <img src="docs/icon.png" alt="claude-code-hooks-notify のアイコン" width="120" align="right">
 
-Claude Code での会話やツール操作を Obsidian ノートに自動記録するための Go バイナリ。8つのサブコマンドで構成される。
+Claude Code での会話やツール操作を Obsidian ノートに自動記録するための Go バイナリ。9つのサブコマンドで構成される。
 
 - **`claude-code-hooks save`** — Claude Code のフックから呼び出され、イベントをノートに追記する
 - **`claude-code-hooks open`** — セッションのノートを Obsidian で開く（引数なしで現在のセッション）
@@ -10,6 +10,7 @@ Claude Code での会話やツール操作を Obsidian ノートに自動記録�
 - **`claude-code-hooks setup`** — フック設定を `~/.claude/settings.json` に適用する
 - **`claude-code-hooks notify`** — macOS 通知を表示するヘルパー（クリックで kitty のウィンドウを前面化。フォーカス検出対応）
 - **`claude-code-hooks stamp`** — kitty のウィンドウにセッション ID を刻み、kitty を終了した後にレイアウトを復元できるようにする
+- **`claude-code-hooks memory-sync`** — 自動メモを共有ディレクトリと同期し、複数の端末で同じメモを使えるようにする
 - **`claude-code-hooks gh-guard`** — `gh` が保護対象ホストに書き込む前に確認プロンプトを強制する
 - **`claude-code-hooks completion`** — シェル補完スクリプトを出力する（Bash / Zsh / Fish 対応）
 
@@ -165,6 +166,56 @@ macOS の `osascript` の `display notification` はクリック時に任意の�
 
 サブタイトルとフォーカス判定は `kitten @ ls` 一回で済む。タブタイトルはそのまま取れ、タブ番号は OS ウィンドウ内の並び順（`goto_tab` と同じ数え方）。OS ウィンドウの `is_focused` が「kitty が最前面か」を含んでいるので、フォーカス判定に別途フロントモストのプロセスを調べる必要がない。解決に失敗した場合はサブタイトルを付けず、通知は抑制せずに出す。
 
+### claude-code-hooks memory-sync
+
+Claude Code の自動メモ (`~/.claude/projects/<プロジェクト>/memory/`) を、`CLAUDE_MEMORY_SYNC_DIR` で指定した共有ディレクトリと双方向に同期する。共有ディレクトリを iCloud Drive などで同期しておけば、ある端末で書いたメモを別の端末の Claude Code が読み込む。`CLAUDE_MEMORY_SYNC_DIR` が未設定なら何もしない。
+
+```bash
+# 共有ディレクトリを作って指定する (例: Obsidian の vault の中)
+mkdir -p "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Notes/Claude Memory"
+export CLAUDE_MEMORY_SYNC_DIR="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Notes/Claude Memory"
+
+claude-code-hooks memory-sync --dry-run   # 何が起きるかだけを表示する
+claude-code-hooks memory-sync --now       # その場で同期して、したことを表示する
+```
+
+Claude Code が起動したフックにこの環境変数を渡すには、`~/.claude/settings.json` の `env` に書く。
+
+#### いつ同期するか
+
+| フックイベント | 動作 |
+|---|---|
+| `SessionStart` | すべてのプロジェクトを同期する。このセッションのプロジェクトに競合が残っていれば、Claude への追加の文脈として伝え、統合させる |
+| `Stop` | 前回の同期から手元のメモが変わったプロジェクトだけを同期する。変わっていなければ共有ディレクトリを読みもしない |
+
+共有ディレクトリ側の変更は `SessionStart` で取り込む。ほかの端末で書いたメモは、次にセッションを起動したときに届く。
+
+#### 同期のしかた
+
+プロジェクトごとに「手元」「共有ディレクトリ」「前回の同期のときの状態 (端末ごとに `~/.cache/claude-obsidian/memory-sync/` に記録する)」の 3 つを比べる。
+
+| 状態 | 動作 |
+|---|---|
+| 片方だけで追加・変更・削除された | もう片方へ反映する |
+| 両方で違う内容に変更された | 共有ディレクトリ側の内容を元の名前で残し、手元の内容を `<名前>.conflict-<ホスト名>.md` として両方に置く |
+| 片方で削除され、もう片方で変更された | 変更を残す |
+| `MEMORY.md` が両方で変更された | 共有ディレクトリ側の行の後ろに、手元にしか無い行を足す |
+
+プロジェクトを初めて同期するときは前回の状態が無いので、両方を合わせる動作になる。片方にしか無いファイルはもう片方へ写り、内容が違うファイルは競合になる。削除はしない。手元のメモはその前に `~/.local/share/claude-code-hooks/memory-backup/<日時>/` へ控える。
+
+次のときは、削除を誤って広げないよう、そのプロジェクトの同期を止めて警告する。
+
+- 前回は同期していたのに、共有ディレクトリのそのプロジェクトのディレクトリが無い、または空になっている
+- 前回は同期していたのに、手元のメモのディレクトリが空になっている
+
+`CLAUDE_MEMORY_SYNC_DIR` のディレクトリ自体が無いとき (iCloud Drive が使えないときなど) は、どのプロジェクトも同期しない。
+
+プロジェクトのディレクトリ名は Claude Code が作業ディレクトリのパスから作るので、端末どうしでホームディレクトリのパスが同じでないと、同じプロジェクトとして扱われない。
+
+#### シンボリックリンクにしない理由
+
+メモのディレクトリを共有ディレクトリへのシンボリックリンクに置き換えれば同期は要らないが、Claude Code がリンクを解決し、メモのディレクトリの外への書き込みとみなして止める。共有先を permission で許可しても、`--add-dir` で作業ディレクトリに加えても同じだった。そのため、メモのディレクトリは普通のディレクトリのまま、中身を写す。
+
 ### claude-code-hooks gh-guard
 
 PreToolUse フックとして Bash コマンドを検査し、`gh` が保護対象ホスト（既定は `github.com`）へ書き込もうとしているときだけ確認プロンプトを強制する。それ以外のときは何も出力せず、通常のパーミッション判定に委ねる。
@@ -236,6 +287,7 @@ claude-code-hooks completion fish | source
 |---|---|
 | `CLAUDE_OBSIDIAN_VAULT` | Obsidian vault パスの上書き（デフォルト: iCloud 上の `Notes/Claude Code`） |
 | `CLAUDE_OBSIDIAN_AUTO_OPEN` | セッション開始時にノートを Obsidian で自動で開く（既定は開かない。値が空でなければ有効化） |
+| `CLAUDE_MEMORY_SYNC_DIR` | `memory-sync` が自動メモを同期する共有ディレクトリ（未設定なら同期しない） |
 | `CLAUDE_GH_GUARD_HOSTS` | `gh-guard` が保護するホストをカンマ区切りで指定（既定: `github.com`） |
 
 ## 前提条件
@@ -268,5 +320,10 @@ git push origin v2.x.x
 └── settings.json           # Claude Code の設定（端末固有、git 管理外）
 
 ~/.cache/claude-obsidian/
-└── <session-id>            # セッションとノートの対応キャッシュ
+├── <session-id>            # セッションとノートの対応キャッシュ
+└── memory-sync/
+    └── <プロジェクト>.json   # 前回の自動メモの同期のときの状態
+
+~/.local/share/claude-code-hooks/
+└── memory-backup/          # 初回の同期の前に取った自動メモの控え
 ```

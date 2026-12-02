@@ -7,6 +7,7 @@ _claude_code_hooks() {
         'open:Open a session note in Obsidian'
         'backfill:Backfill related links between session notes'
         'notify:Show macOS notification'
+        'memory-sync:Sync auto-memory with the shared directory'
         'setup:Merge hooks.json into settings.json'
         'completion:Output shell completion script'
     )
@@ -26,6 +27,9 @@ _claude_code_hooks() {
                     ;;
                 backfill)
                     _arguments '--dry-run[Show what would be changed without modifying files]'
+                    ;;
+                memory-sync)
+                    _arguments '(--dry-run)--now[Sync now and print what was done]' '(--now)--dry-run[Print what would be synced without changing anything]'
                     ;;
                 setup)
                     _arguments '--diff[Show diff without applying changes]'
