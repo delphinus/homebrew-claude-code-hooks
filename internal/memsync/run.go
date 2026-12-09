@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/delphinus/homebrew-claude-code-hooks/internal/config"
 )
@@ -75,10 +76,44 @@ func HookRun(o *Options, event, transcriptPath string, stdout, stderr io.Writer)
 			conflicts, warnings = r.Conflicts, r.Warnings
 		}
 	}
-	if len(conflicts) == 0 && len(warnings) == 0 {
+	var msg string
+	if len(conflicts) > 0 || len(warnings) > 0 {
+		msg = conflictMessage(o.localDir(project), conflicts, warnings)
+	}
+	msg += indexSizeMessage(filepath.Join(o.localDir(project), IndexName))
+	if msg == "" {
 		return
 	}
-	emitContext(stdout, conflictMessage(o.localDir(project), conflicts, warnings))
+	emitContext(stdout, msg)
+}
+
+// Claude Code reads only this much of MEMORY.md at the start of a session; the
+// rest is cut off. The limit on size counts characters, not bytes (a Japanese
+// index of 26,686 characters and 40,633 bytes was reported as 25.5KB over a
+// 24.4KB limit).
+const (
+	indexLineLimit = 200
+	indexCharLimit = 25000
+)
+
+// indexSizeMessage warns once the index passes 80% of either limit, so that it
+// can be tidied while there is still room. It returns "" when the index is
+// small enough or cannot be read.
+func indexSizeMessage(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	text := strings.TrimRight(string(data), "\n")
+	lines := strings.Count(text, "\n") + 1
+	chars := utf8.RuneCountInString(text)
+	if lines*5 < indexLineLimit*4 && chars*5 < indexCharLimit*4 {
+		return ""
+	}
+	return fmt.Sprintf("自動メモの索引 (%s) が %d 行・%d 文字あり、Claude Code が読み込む上限 (%d 行・%d 文字) の 8 割を超えています。"+
+		"上限を超えた分は会話の最初に読み込まれません。ユーザに伝え、整理を提案してください"+
+		" (1 行の要約を目印だけに短くする、終わった案件のメモを畳む、同じ分野のメモを 1 つのファイルに束ねる)。\n",
+		path, lines, chars, indexLineLimit, indexCharLimit)
 }
 
 func conflictMessage(dir string, conflicts, warnings []string) string {

@@ -3,6 +3,7 @@ package memsync
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -393,5 +394,48 @@ func TestHookRunReportsConflictsOfOwnProject(t *testing.T) {
 	HookRun(b.o, "Stop", transcript, &out, &errOut)
 	if out.Len() != 0 {
 		t.Errorf("unexpected output %q", out.String())
+	}
+}
+
+func TestHookRunWarnsAboutLargeIndex(t *testing.T) {
+	context := func(index string) string {
+		t.Helper()
+		m := newMachine(t, sharedDir(t), "host-a")
+		m.write(IndexName, index)
+		transcript := filepath.Join(m.o.ProjectsDir, proj, "session.jsonl")
+		var out, errOut bytes.Buffer
+		HookRun(m.o, "SessionStart", transcript, &out, &errOut)
+		if out.Len() == 0 {
+			return ""
+		}
+		var payload struct {
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+			t.Fatalf("output %q: %v", out.String(), err)
+		}
+		return payload.HookSpecificOutput.AdditionalContext
+	}
+	entries := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "- [n%d](n%d.md) — x\n", i, i)
+		}
+		return b.String()
+	}
+	if got := context(entries(159)); got != "" {
+		t.Errorf("159 lines: unexpected warning %q", got)
+	}
+	if got := context(entries(160)); !strings.Contains(got, "160 行") {
+		t.Errorf("160 lines: got %q", got)
+	}
+	// 100 lines: few, but the characters (newlines included) pass 80% of the size.
+	if got := context(strings.Repeat(strings.Repeat("あ", 200)+"\n", 100)); !strings.Contains(got, "20099 文字") {
+		t.Errorf("20099 characters: got %q", got)
+	}
+	if got := context(strings.Repeat(strings.Repeat("あ", 199)+"\n", 100)); got != "" {
+		t.Errorf("19999 characters: unexpected warning %q", got)
 	}
 }
