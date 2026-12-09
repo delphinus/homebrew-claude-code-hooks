@@ -1,9 +1,9 @@
 class ClaudeCodeHooks < Formula
   desc "Claude Code hooks for Obsidian integration and notifications"
   homepage "https://github.com/delphinus/homebrew-claude-code-hooks"
-  url "https://github.com/delphinus/homebrew-claude-code-hooks/releases/download/v3.1.0/claude-code-hooks.tar.gz"
-  sha256 "32d4d9b905c3494ab34bd29e9124324e169fa6e81b3455616df8807dbd805ad1"
-  version "3.1.0"
+  url "https://github.com/delphinus/homebrew-claude-code-hooks/releases/download/v3.2.0/claude-code-hooks.tar.gz"
+  sha256 "a42e9e8374b44d4b43cad51aa582f50b7e48f9d7d19813ff0a7d7a4e79a7f7d3"
+  version "3.2.0"
 
   depends_on :macos
 
